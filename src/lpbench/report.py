@@ -1300,6 +1300,418 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
 # --------------------------------------------------------------------------------------------
 
 
+# Okabe-Ito colorblind-safe palette (Wong 2011) and line styles for accessibility.
+_OKABE_ITO = (
+    "#0072B2",  # blue
+    "#E69F00",  # orange
+    "#009E73",  # bluish green
+    "#CC79A7",  # reddish purple
+    "#56B4E9",  # sky blue
+    "#D55E00",  # vermilion
+    "#4D4D4D",  # dark charcoal
+)
+
+_CONFIG_STYLE: dict[str, tuple[str, str]] = {
+    "ortools-glop": ("#0072B2", "-"),
+    "highs-dsimplex": ("#E69F00", "-"),
+    "highs-ipx": ("#009E73", "-"),
+    "scip-soplex": ("#CC79A7", "-"),
+    "ortools-pdlp": ("#56B4E9", "--"),
+    "highs-pdlp": ("#D55E00", "-."),
+    "highs-hipdlp": ("#4D4D4D", ":"),
+}
+
+_SHORT_SENS_LABELS: dict[str, str] = {
+    "(a) trust solver status": "Trust solver status (no verification)",
+    "(b) verify at 1e-04": "Verify at 1e-4",
+    "(b) verify at 1e-08": "Verify at 1e-8",
+    "(c) requested eps 1e-4 (netlib; first-order re-run, others re-verified)": (
+        "Requested eps 1e-4 (Netlib)"
+    ),
+    "(d) shift 0.1 s": "SGM shift 0.1 s",
+    "(d) shift 10 s": "SGM shift 10 s",
+    "(e) PAR2": "Failure penalty PAR2 (2x TL)",
+    "(f) time limit 1 s (post hoc)": "Time limit 1 s (post hoc)",
+    "(f) time limit 3 s (post hoc)": "Time limit 3 s (post hoc)",
+    "(g) suite miplib only": "Suite: MIPLIB only",
+    "(g) suite netlib only": "Suite: Netlib only",
+    "(h) permutation k=0 (subset)": "30-instance subset (k = 0)",
+    "(h) permutation k=1 (subset)": "Permutation k = 1 (vs k = 0)",
+    "(h) permutation k=2 (subset)": "Permutation k = 2 (vs k = 0)",
+    "(h) permutation k=3 (subset)": "Permutation k = 3 (vs k = 0)",
+    "(i) wall time instead of CPU time": "Wall time instead of CPU time",
+    "(j) size tertile 1 of 3 (per suite)": "Size tertile 1 of 3 (smallest)",
+    "(j) size tertile 2 of 3 (per suite)": "Size tertile 2 of 3 (middle)",
+    "(j) size tertile 3 of 3 (per suite)": "Size tertile 3 of 3 (largest)",
+}
+
+
+def _config_style(config: str, idx: int) -> tuple[str, str]:
+    if config in _CONFIG_STYLE:
+        return _CONFIG_STYLE[config]
+    ls = "--" if config.endswith("pdlp") else "-"
+    return _OKABE_ITO[idx % len(_OKABE_ITO)], ls
+
+
+def _ordered_configs(res: dict[str, Any]) -> list[str]:
+    ranked = res.get("tables", {}).get("primary_ranking")
+    configs = list(res["meta"]["configs"])
+    if ranked:
+        return [c for c in ranked if c in configs] + [c for c in configs if c not in ranked]
+    return configs
+
+
+def _save_png(fig: Any, path: Path, dpi: int = 300) -> None:
+    fig.savefig(
+        path,
+        format="png",
+        dpi=dpi,
+        bbox_inches="tight",
+        pad_inches=0.14,
+        metadata={"Software": "lpbench"},
+    )
+
+
+def _save_svg(fig: Any, path: Path) -> None:
+    buf = io.StringIO()
+    fig.savefig(buf, format="svg", bbox_inches="tight", pad_inches=0.14, metadata={"Date": None})
+    path.write_text(buf.getvalue(), encoding="utf-8", newline="\n")
+
+
+def _style_axes(ax: Any) -> None:
+    ax.spines["top"].set_visible(False)
+    ax.spines["right"].set_visible(False)
+    ax.spines["left"].set_color("#444444")
+    ax.spines["bottom"].set_color("#444444")
+    ax.tick_params(colors="#222222", labelsize=9)
+
+
+def _study_subtitle(res: dict[str, Any]) -> str:
+    m = res["meta"]
+    n_inst = sum((m.get("instances") or {}).values())
+    tl_val = m.get("time_limit_s")
+    tl = f"{float(tl_val):g}" if tl_val is not None else "-"
+    highspy = (m.get("versions") or {}).get("highspy")
+    ver = f", highspy {highspy}" if highspy else ""
+    return f"{n_inst} LPs, {tl} s limit, 1 thread/solve{ver}"
+
+
+def _write_profile_figure(res: dict[str, Any], out_dir: Path, plt: Any) -> list[str]:
+    pr = res["profiles"]
+    taus = np.array(pr["taus"])
+    configs = _ordered_configs(res)
+    fig, ax = plt.subplots(figsize=(9.2, 4.9))
+    for i, c in enumerate(configs):
+        rho = np.array(pr["rho"][c])
+        hw = pr["sim_halfwidth"][c]
+        color, ls = _config_style(c, i)
+        lw = 2.0 if ls == "-" else 1.8
+        ax.step(taus, rho, where="post", label=c, color=color, linestyle=ls, lw=lw)
+        ax.fill_between(
+            taus,
+            np.clip(rho - hw, 0, 1),
+            np.clip(rho + hw, 0, 1),
+            step="post",
+            alpha=0.13,
+            color=color,
+            lw=0,
+        )
+    ax.set_xscale("log")
+    ax.set_xlim(1, taus[-1])
+    ax.set_ylim(0, 1.02)
+    ax.set_yticks(np.linspace(0.0, 1.0, 6))
+    ax.set_xlabel(r"Performance ratio $\tau$ (CPU time / fastest config on instance)", fontsize=10)
+    ax.set_ylabel("Fraction of instances verified", fontsize=10)
+    ax.set_title(
+        f"Performance profiles with simultaneous 95% bands ({_study_subtitle(res)})",
+        fontsize=11,
+        fontweight="bold",
+        pad=10,
+    )
+    ax.grid(True, which="major", alpha=0.28, linestyle="-", linewidth=0.6)
+    ax.grid(True, which="minor", axis="x", alpha=0.12, linestyle=":", linewidth=0.5)
+    _style_axes(ax)
+    ax.legend(
+        loc="upper left",
+        bbox_to_anchor=(1.02, 1.0),
+        fontsize=9,
+        frameon=False,
+        title="Config (by SGM rank)",
+        title_fontsize=9,
+    )
+    fig.text(
+        0.01,
+        -0.04,
+        f"Times floored at {PROFILE_FLOOR_S:g} s for ratios. Profiles compare each config "
+        "against the best on each instance; non-best curves are not transitive "
+        "(Gould & Scott, 2016).",
+        fontsize=8,
+        color="#555555",
+    )
+    fig.tight_layout()
+    svg_name = "performance_profiles.svg"
+    png_name = "performance_profiles.png"
+    _save_svg(fig, out_dir / svg_name)
+    _save_png(fig, out_dir / png_name, dpi=300)
+    plt.close(fig)
+    return [svg_name, png_name]
+
+
+def _write_sgm_and_outcomes_figure(res: dict[str, Any], out_dir: Path, plt: Any) -> list[str]:
+    t = res.get("tables") or {}
+    sgm_all = (t.get("sgm") or {}).get("all")
+    outcomes = (t.get("outcomes") or {}).get("all")
+    if not sgm_all or not outcomes:
+        return []
+    configs = _ordered_configs(res)
+    tl = float(res["meta"].get("time_limit_s") or 10.0)
+    n_inst = max((outcomes[c]["units"] for c in configs if c in outcomes), default=1)
+    y = np.arange(len(configs))
+
+    fig, (ax1, ax2) = plt.subplots(
+        1,
+        2,
+        figsize=(12.6, max(4.4, 0.58 * len(configs) + 1.4)),
+        sharey=True,
+        gridspec_kw={"width_ratios": [1.15, 1.0], "wspace": 0.14},
+    )
+
+    # Panel A: SGM dot-and-whisker on log scale
+    sgms = [sgm_all[c]["sgm"] for c in configs]
+    los = [sgm_all[c]["lo"] for c in configs]
+    his = [sgm_all[c]["hi"] for c in configs]
+    xmin = max(0.01, min(los) * 0.62)
+    xmax = max(max(his) * 1.45, tl * 1.32)
+    mid_log = math.sqrt(xmin * xmax)
+    for i, c in enumerate(configs):
+        color, _ = _config_style(c, i)
+        pt, lo, hi = sgms[i], los[i], his[i]
+        ax1.errorbar(
+            pt,
+            i,
+            xerr=[[max(pt - lo, 0.0)], [max(hi - pt, 0.0)]],
+            fmt="o",
+            color=color,
+            ecolor=color,
+            elinewidth=2.0,
+            capsize=4,
+            markersize=6.5,
+            zorder=3,
+        )
+        lbl = f"{f3(pt)} [{f3(lo)}, {f3(hi)}]"
+        if hi > mid_log:
+            ax1.text(lo * 0.87, i, lbl, va="center", ha="right", fontsize=8.5, color="#222222")
+        else:
+            ax1.text(hi * 1.14, i, lbl, va="center", ha="left", fontsize=8.5, color="#222222")
+    ax1.axvline(tl, color="#777777", linestyle="--", linewidth=1.0, zorder=1)
+    ax1.text(
+        tl * 0.93,
+        -0.18,
+        f"TL = {tl:g} s",
+        ha="right",
+        va="top",
+        fontsize=8.2,
+        color="#555555",
+    )
+    ax1.set_xscale("log")
+    ax1.set_xlim(xmin, xmax)
+    ax1.set_yticks(y)
+    ax1.set_yticklabels(configs, fontsize=9.5)
+    ax1.invert_yaxis()
+    ax1.set_xlabel("Shifted geometric mean, CPU s (shift 1 s, 95% CI)", fontsize=9.5)
+    ax1.set_title("A. Speed (lower is faster; failures = TL)", fontsize=10.5, fontweight="bold")
+    ax1.grid(True, which="major", axis="x", alpha=0.25, linewidth=0.6)
+    _style_axes(ax1)
+
+    # Panel B: Stacked horizontal bar chart of outcomes
+    cats = [
+        ("Verified", "#009E73", lambda d: d["verified"]),
+        ("Claimed optimal, failed check", "#E69F00", lambda d: d["claimed_unverified"]),
+        ("Time limit", "#56B4E9", lambda d: d["TIME_LIMIT"]),
+        (
+            "Numerical / other",
+            "#D55E00",
+            lambda d: d["NUMERICAL"] + d["KILLED"] + d["ERROR"] + d["other"],
+        ),
+    ]
+    left = np.zeros(len(configs), dtype=float)
+    for label, color, fn in cats:
+        vals = np.array([fn(outcomes[c]) for c in configs], dtype=float)
+        ax2.barh(
+            y, vals, left=left, height=0.62, color=color, edgecolor="white", lw=0.6, label=label
+        )
+        for i, v in enumerate(vals):
+            if v >= max(11, 0.055 * n_inst):
+                txt_col = "white" if color in ("#009E73", "#D55E00") else "#111111"
+                ax2.text(
+                    left[i] + v / 2.0,
+                    i,
+                    f"{int(v)}",
+                    ha="center",
+                    va="center",
+                    fontsize=8.5,
+                    fontweight="bold",
+                    color=txt_col,
+                )
+        left += vals
+    ax2.set_xlim(0, n_inst)
+    ax2.set_xlabel(f"Instances (out of {n_inst})", fontsize=9.5)
+    ax2.set_title("B. Verification outcomes (main grid)", fontsize=10.5, fontweight="bold")
+    ax2.grid(True, which="major", axis="x", alpha=0.25, linewidth=0.6)
+    _style_axes(ax2)
+    ax2.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.48, -0.17),
+        ncol=2,
+        fontsize=8.5,
+        frameon=False,
+    )
+
+    fig.suptitle(
+        f"Solver speed and independent verification ({_study_subtitle(res)})",
+        fontsize=12,
+        fontweight="bold",
+        y=0.99,
+    )
+    fig.subplots_adjust(top=0.86, bottom=0.22)
+    png_name = "sgm_and_verification.png"
+    _save_png(fig, out_dir / png_name, dpi=300)
+    plt.close(fig)
+    return [png_name]
+
+
+def _write_verification_and_sensitivity_figure(
+    res: dict[str, Any], out_dir: Path, plt: Any
+) -> list[str]:
+    t = res.get("tables") or {}
+    ver = t.get("verification")
+    sens = t.get("sensitivity")
+    if not ver or not sens:
+        return []
+
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(13.8, 6.1), gridspec_kw={"width_ratios": [0.95, 1.15], "wspace": 0.65}
+    )
+
+    # Panel A: Verification failure rates across tolerances
+    eps_cols = [
+        ("1e-4", "fail_1e-04"),
+        ("1e-5", "fail_1e-05"),
+        ("1e-6", "fail_1e-06"),
+        ("1e-8", "fail_1e-08"),
+    ]
+    x = np.arange(len(eps_cols))
+    configs = _ordered_configs(res)
+    fo_cfgs = [c for c in configs if c.endswith("pdlp") and c in ver]
+    plot_cfgs = fo_cfgs if fo_cfgs else [c for c in configs if c in ver]
+    markers = ("o", "s", "^", "D", "v", "P", "X")
+    for idx, c in enumerate(plot_cfgs):
+        d = ver[c]
+        claimed = max(int(d.get("claimed_optimal") or 0), 1)
+        rates = [100.0 * int(d.get(k, 0)) / claimed for _, k in eps_cols]
+        color, ls = _config_style(c, idx)
+        ax1.plot(
+            x,
+            rates,
+            marker=markers[idx % len(markers)],
+            markersize=6.5,
+            lw=2.0,
+            linestyle=ls if ls != ":" else "-",
+            color=color,
+            label=f"{c} (n={d.get('claimed_optimal', 0)})",
+        )
+    # Show simplex/IPM baseline if first-order configs were separated
+    exact_cfgs = [c for c in configs if c not in plot_cfgs and c in ver]
+    if exact_cfgs:
+        max_exact = [
+            max(
+                100.0 * int(ver[c].get(k, 0)) / max(int(ver[c].get("claimed_optimal") or 0), 1)
+                for c in exact_cfgs
+            )
+            for _, k in eps_cols
+        ]
+        ax1.plot(
+            x,
+            max_exact,
+            marker="D",
+            markersize=5.5,
+            lw=1.8,
+            linestyle="-",
+            color="#009E73",
+            label="Simplex & IPX max (4 configs)",
+        )
+    ax1.axvline(2, color="#777777", linestyle="--", lw=1.0, zorder=1)
+    ax1.text(
+        2.06,
+        14.0,
+        "Requested\n(no headroom)",
+        ha="left",
+        va="bottom",
+        fontsize=8.2,
+        color="#444444",
+    )
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([lbl for lbl, _ in eps_cols], fontsize=9.5)
+    ax1.set_ylim(-3, 104)
+    ax1.set_xlabel("Verification tolerance (looser  <->  tighter)", fontsize=9.5)
+    ax1.set_ylabel("Claimed optima failing check (%)", fontsize=9.5)
+    ax1.set_title("A. Tolerance headroom on claimed optima", fontsize=10.5, fontweight="bold")
+    ax1.grid(True, which="major", axis="y", alpha=0.25, linewidth=0.6)
+    _style_axes(ax1)
+    ax1.legend(loc="upper left", fontsize=8.3, frameon=True, facecolor="white", edgecolor="#dddddd")
+
+    # Panel B: Ranking sensitivity lollipop chart (Kendall's tau)
+    items = []
+    for k, d in sens.items():
+        tau = d.get("tau")
+        if tau is None or not math.isfinite(float(tau)):
+            continue
+        flips = bool(d.get("flipped_significant_pairs"))
+        items.append((float(tau), _SHORT_SENS_LABELS.get(k, k), flips))
+    items.sort(key=lambda it: (it[0], it[1]))
+    ys = np.arange(len(items))
+    taus_v = [it[0] for it in items]
+    labels = [it[1] for it in items]
+    flips_v = [it[2] for it in items]
+    xmin = min(0.5, min(taus_v) - 0.1) if taus_v else 0.0
+    for i, (tv, fl) in enumerate(zip(taus_v, flips_v, strict=True)):
+        col = "#D55E00" if fl else "#0072B2"
+        ax2.hlines(i, xmin, tv, color=col, linewidth=2.0, alpha=0.85)
+        ax2.plot(tv, i, "o", color=col, markersize=6.5, zorder=3)
+        ax2.text(tv + 0.014, i, f"{tv:.2f}", va="center", ha="left", fontsize=8.3, color="#222222")
+    ax2.axvline(1.0, color="#888888", linestyle=":", lw=1.0)
+    ax2.set_yticks(ys)
+    ax2.set_yticklabels(labels, fontsize=8.4)
+    ax2.invert_yaxis()
+    ax2.set_xlim(xmin, 1.09)
+    ax2.set_xlabel(r"Kendall's $\tau$ vs baseline ranking (1.0 = identical)", fontsize=9.5)
+    ax2.set_title("B. What changes the ranking", fontsize=10.5, fontweight="bold")
+    ax2.grid(True, which="major", axis="x", alpha=0.25, linewidth=0.6)
+    _style_axes(ax2)
+    # Legend proxies for flip status
+    ax2.plot([], [], "o-", color="#D55E00", lw=2, markersize=6, label="Flips Holm-significant pair")
+    ax2.plot([], [], "o-", color="#0072B2", lw=2, markersize=6, label="No significant flip")
+    ax2.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.46, -0.15),
+        ncol=2,
+        fontsize=8.5,
+        frameon=False,
+    )
+
+    fig.suptitle(
+        f"Verification headroom and ranking sensitivity ({_study_subtitle(res)})",
+        fontsize=12,
+        fontweight="bold",
+        y=0.99,
+    )
+    fig.subplots_adjust(top=0.88, bottom=0.20)
+    png_name = "verification_and_sensitivity.png"
+    _save_png(fig, out_dir / png_name, dpi=300)
+    plt.close(fig)
+    return [png_name]
+
+
 def write_figures(res: dict[str, Any], out_dir: Path) -> list[str]:
     try:
         import matplotlib
@@ -1309,38 +1721,13 @@ def write_figures(res: dict[str, Any], out_dir: Path) -> list[str]:
     except ImportError:  # optional dependency
         return []
     plt.rcParams["svg.hashsalt"] = "lpbench"
+    plt.rcParams["font.family"] = "DejaVu Sans"
     out_dir.mkdir(parents=True, exist_ok=True)
-    pr = res["profiles"]
-    taus = np.array(pr["taus"])
-    fig, ax = plt.subplots(figsize=(9.0, 4.8))
-    for c in res["meta"]["configs"]:
-        rho = np.array(pr["rho"][c])
-        hw = pr["sim_halfwidth"][c]
-        (line,) = ax.step(taus, rho, where="post", label=c, lw=1.4)
-        ax.fill_between(
-            taus,
-            np.clip(rho - hw, 0, 1),
-            np.clip(rho + hw, 0, 1),
-            step="post",
-            alpha=0.12,
-            color=line.get_color(),
-            lw=0,
-        )
-    ax.set_xscale("log")
-    ax.set_xlim(1, taus[-1])
-    ax.set_ylim(0, 1.0)
-    ax.set_xlabel("tau (time ratio to the best config on the instance)")
-    ax.set_ylabel("share of instances")
-    ax.set_title("Performance profiles, verified solves (simultaneous 95% bands)")
-    ax.grid(True, which="major", alpha=0.3)
-    ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=8, frameon=False)
-    fig.tight_layout()
-    name = "performance_profiles.svg"
-    buf = io.StringIO()
-    fig.savefig(buf, format="svg", metadata={"Date": None})
-    (out_dir / name).write_text(buf.getvalue(), encoding="utf-8", newline="\n")
-    plt.close(fig)
-    return [name]
+    written: list[str] = []
+    written.extend(_write_profile_figure(res, out_dir, plt))
+    written.extend(_write_sgm_and_outcomes_figure(res, out_dir, plt))
+    written.extend(_write_verification_and_sensitivity_figure(res, out_dir, plt))
+    return written
 
 
 def write_units_csv(run: RunData, path: Path) -> None:

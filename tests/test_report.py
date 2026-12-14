@@ -446,3 +446,10 @@ def test_publish_is_byte_identical(tmp_path: Path) -> None:
             b / "performance_profiles.svg"
         ).read_bytes()
         assert b"\r" not in (a / "performance_profiles.svg").read_bytes()
+        for png in (
+            "performance_profiles.png",
+            "sgm_and_verification.png",
+            "verification_and_sensitivity.png",
+        ):
+            assert (a / png).exists(), png
+            assert (a / png).read_bytes() == (b / png).read_bytes(), png
