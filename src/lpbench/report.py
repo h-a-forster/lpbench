@@ -313,6 +313,7 @@ def pairwise(
     pvals = []
     for k, (a, b) in enumerate(pairs):
         med, p = S.wilcoxon_pair(T[:, a], T[:, b], shift)
+        wdir = S.wilcoxon_direction(T[:, a], T[:, b], shift)
         iv = S.ratio_interval(T, a, b, shift, B, _rng(seed, salt, k))
         ivb = S.ratio_interval(T, a, b, shift, B, _rng(seed, salt, k), level=1 - 0.05 / max(m, 1))
         ivc = S.ratio_interval(T, a, b, shift, B, _rng(seed, salt, k), method="bca")
@@ -329,6 +330,7 @@ def pairwise(
                 "lo_bca": ivc.lo,
                 "hi_bca": ivc.hi,
                 "median_log_diff": med,
+                "wilcoxon_sign": wdir,
                 "p": p,
             }
         )
@@ -348,13 +350,24 @@ def ranking(T: np.ndarray, configs: list[str], shift: float) -> dict[str, float]
 def significant_pairs(pw: list[dict[str, Any]], alpha: float = 0.05) -> list[tuple[str, str]]:
     """Ordered pairs (faster, slower) with a Holm-significant difference.
 
-    The Wilcoxon test is about the paired median difference and the ratio about SGMs; a pair
-    counts only when both point the same way.
+    The Wilcoxon test is about the paired signed-rank direction and the ratio about SGMs; a
+    pair counts only when both point strictly the same way (symmetric under swapping a and b).
     """
     out = []
     for r in pw:
-        if r["p_holm"] < alpha and (r["ratio"] < 1) == (r["median_log_diff"] < 0):
-            out.append((r["a"], r["b"]) if r["ratio"] < 1 else (r["b"], r["a"]))
+        if not (r["p_holm"] < alpha):
+            continue
+        ratio = r["ratio"]
+        if ratio == 1.0:
+            continue
+        direction = r.get("wilcoxon_sign")
+        if direction is None:
+            med = r["median_log_diff"]
+            direction = 1 if med > 0 else (-1 if med < 0 else 0)
+        if ratio < 1.0 and direction < 0:
+            out.append((r["a"], r["b"]))
+        elif ratio > 1.0 and direction > 0:
+            out.append((r["b"], r["a"]))
     return out
 
 
@@ -417,6 +430,7 @@ def build(run: RunData, B: int | None = None, shift: float | None = None) -> dic
         "status_counts": dict(sorted(status_all.items())),
         "instances": {s: sum(1 for i in instances if inst_suite[i] == s) for s in suites},
         "configs": configs,
+        "main_eps": main_eps,
         "time_limit_s": TL,
         "hard_deadline_s": cfg.get("hard_deadline_factor", 1.5) * TL
         + cfg.get("hard_deadline_extra_s", 10.0),
@@ -452,11 +466,12 @@ def build(run: RunData, B: int | None = None, shift: float | None = None) -> dic
 
     # -- verification detail ------------------------------------------------------------------
     ver: dict[str, Any] = {}
+    ver_eps_keys = tuple(dict.fromkeys(("1e-04", "1e-06", "1e-08", ek)))
     for c in configs:
         rs = [r for r in main if r["config"] == c]
-        opt = [r for r in rs if r["status"] == "OPTIMAL"]
+        opt = [r for r in rs if r["status"] == "OPTIMAL" and not over_limit(r, TL)]
         d: dict[str, Any] = {"claimed_optimal": len(opt)}
-        for e in ("1e-04", "1e-06", "1e-08"):
+        for e in ver_eps_keys:
             d[f"fail_{e}"] = sum(1 for r in opt if not r.get("verified_at", {}).get(e))
             d[f"floor_limited_{e}"] = sum(1 for r in opt if r.get("floor_limited_at", {}).get(e))
         d["fail_1e-05"] = sum(1 for r in opt if not verified_at(r, 1e-5))
@@ -520,6 +535,10 @@ def build(run: RunData, B: int | None = None, shift: float | None = None) -> dic
             dropped.append(inst)
     perf_insts = [i for i in instances if i not in dropped]
     res["meta"]["dropped_infeasible_or_unbounded"] = dropped
+    if not perf_insts:
+        raise ReportError(
+            f"all main-block instances in {run.run_dir.name} were dropped as infeasible/unbounded"
+        )
 
     # -- primary analysis ---------------------------------------------------------------------
     T, raw, ok = matrix(main, perf_insts, configs, solved_verified(ek), TL)
@@ -643,8 +662,9 @@ def build(run: RunData, B: int | None = None, shift: float | None = None) -> dic
             si = [i for i in pool if inst_suite[i] == s]
             parts = np.array_split(np.arange(len(si)), 3)
             sub.extend(si[p] for p in parts[t])
-        Tj, _, _ = matrix(main, sub, configs, solved_verified(ek), TL)
-        add(f"(j) size tertile {t + 1} of 3 (per suite)", Tj)
+        if sub:
+            Tj, _, _ = matrix(main, sub, configs, solved_verified(ek), TL)
+            add(f"(j) size tertile {t + 1} of 3 (per suite)", Tj)
     res["tables"]["sensitivity"] = sens
     res["tables"]["primary_sgm"] = primary_sgm
 
@@ -660,7 +680,9 @@ def build(run: RunData, B: int | None = None, shift: float | None = None) -> dic
             tol[c] = {
                 "verified_at_1e-4_run": int(ok4.sum()),
                 "verified_at_1e-6_run": int(ok6.sum()),
-                "claimed_unverified_1e-4_run": sum(1 for r in r4 if r.get("claimed_unverified")),
+                "claimed_unverified_1e-4_run": sum(
+                    1 for r in r4 if failure_group(r, "1e-04", TL) == "claimed_unverified"
+                ),
                 "sgm_1e-4_run": S.sgm(T4[:, 0], shift),
                 "sgm_1e-6_run": S.sgm(T6[:, 0], shift),
                 "n": len(net),
@@ -784,13 +806,10 @@ def build(run: RunData, B: int | None = None, shift: float | None = None) -> dic
         "p90": float(np.quantile(ratios, 0.9)) if ratios else None,
         "max": float(np.max(ratios)) if ratios else None,
     }
-    res["meta"]["reference_sources"] = dict(
-        sorted(
-            Counter(
-                str(r.get("reference_source")) for r in main if r["config"] == configs[0]
-            ).items()
-        )
-    )
+    ref_by_inst: dict[str, str] = {}
+    for r in main:
+        ref_by_inst.setdefault(r["instance"], str(r.get("reference_source")))
+    res["meta"]["reference_sources"] = dict(sorted(Counter(ref_by_inst.values()).items()))
     return _round(res)
 
 
@@ -920,6 +939,9 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
         w(md_table(hdr, rows) + "\n\n")
 
     w("## Verification of claimed optima (main block)\n\n")
+    main_eps = float(m.get("main_eps", 1e-6))
+    main_ek = eps_key(main_eps)
+    main_eps_lbl = f"{main_eps:g}"
     rows = []
     for c, d in t["verification"].items():
         rows.append(
@@ -932,7 +954,7 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
                 d["fail_1e-08"],
                 d["kkt_pass_ref_fail"],
                 d["no_dual"],
-                d["floor_limited_1e-06"],
+                d.get(f"floor_limited_{main_ek}", d.get("floor_limited_1e-06", 0)),
             ]
         )
     w(
@@ -946,7 +968,7 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
                 "fail at 1e-8",
                 "KKT ok, objective off",
                 "no dual",
-                "floor-limited at 1e-6",
+                f"floor-limited at {main_eps_lbl}",
             ],
             rows,
         )
@@ -976,7 +998,7 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
     rows = [
         [
             c,
-            d["claimed_optimal"] - d["fail_1e-06"],
+            d["claimed_optimal"] - d.get(f"fail_{main_ek}", d["fail_1e-06"]),
             _diag(d, "rel_primal_rows"),
             _diag(d, "rel_primal_comp"),
         ]
@@ -1052,11 +1074,12 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
     w(f"Primary ranking (SGM, all instances): {' < '.join(t['primary_ranking'])}.\n\n")
 
     w("## Pairwise comparisons (all instances)\n\n")
+    n_pairs = len(t["pairwise"]["all"])
     w(
         "Ratio = SGM_a / SGM_b with 95% percentile interval, Bonferroni-adjusted interval "
-        "(21 pairs) and 95% BCa interval as a sensitivity; p from the Wilcoxon signed-rank test "
-        "on log(t + shift), Holm-adjusted over the 21 pairs of this family. CPU time moves in "
-        "timer steps, so short solves tie or differ by a few steps; the last column is "
+        f"({n_pairs} pairs) and 95% BCa interval as a sensitivity; p from the Wilcoxon signed-rank "
+        f"test on log(t + shift), Holm-adjusted over the {n_pairs} pairs of this family. CPU time "
+        "moves in timer steps, so short solves tie or differ by a few steps; the last column is "
         "the same Holm-adjusted test on solve wall time.\n\n"
     )
     rows = [
@@ -1265,7 +1288,7 @@ def to_markdown(res: dict[str, Any], option_table: dict[str, Any] | None = None)
     )
     w("\n\n")
     if option_table:
-        w("## Solver options at epsilon = 1e-6 (verbatim)\n\n")
+        w(f"## Solver options at epsilon = {main_eps_lbl} (verbatim)\n\n")
         for c, o in option_table.items():
             w(f"- `{c}`: `{json.dumps(o, sort_keys=True)}`\n")
         w("\n")

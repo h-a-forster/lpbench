@@ -195,6 +195,125 @@ def test_failure_breakdown_examples_and_late_answers(tmp_path: Path) -> None:
     assert out["TIME_LIMIT"] == 3 and out["claimed_unverified"] == 2
     assert res["meta"]["optimal_after_limit"] == [late["unit_id"]]
     assert res["tables"]["solved_counts"]["highs-pdlp"] == 16 - 2 - 3
+    # verification table must agree with outcomes: late answers are TIME_LIMIT, not verified
+    assert v["claimed_optimal"] - v["fail_1e-06"] == out["verified"]
+
+
+def test_significant_pairs_is_symmetric_when_median_log_diff_is_zero() -> None:
+    # Pair with >50% ties (median_log_diff == 0) where a is faster by both SGM and signed ranks
+    ab = [
+        {
+            "a": "alpha",
+            "b": "beta",
+            "ratio": 0.64,
+            "median_log_diff": 0.0,
+            "wilcoxon_sign": -1,
+            "p_holm": 0.03,
+        }
+    ]
+    ba = [
+        {
+            "a": "beta",
+            "b": "alpha",
+            "ratio": 1 / 0.64,
+            "median_log_diff": 0.0,
+            "wilcoxon_sign": 1,
+            "p_holm": 0.03,
+        }
+    ]
+    assert R.significant_pairs(ab) == [("alpha", "beta")]
+    assert R.significant_pairs(ba) == [("alpha", "beta")]
+    # Opposite signs or ratio == 1 or NaN p-value must not be called significant
+    bad = [
+        {
+            "a": "alpha",
+            "b": "beta",
+            "ratio": 0.64,
+            "median_log_diff": 0.0,
+            "wilcoxon_sign": 1,
+            "p_holm": 0.01,
+        },
+        {
+            "a": "alpha",
+            "b": "beta",
+            "ratio": 1.0,
+            "median_log_diff": 0.0,
+            "wilcoxon_sign": -1,
+            "p_holm": 0.01,
+        },
+        {
+            "a": "alpha",
+            "b": "beta",
+            "ratio": 0.5,
+            "median_log_diff": -0.5,
+            "wilcoxon_sign": -1,
+            "p_holm": math.nan,
+        },
+    ]
+    assert R.significant_pairs(bad) == []
+
+
+def test_small_suite_dynamic_eps_and_pair_count(tmp_path: Path) -> None:
+    run = tmp_path / "small"
+    (run / "units").mkdir(parents=True)
+    cfgs = ["highs-dsimplex", "scip-soplex", "highs-pdlp"]
+    recs = [
+        _rec("main", "netlib", i, c, 0, 0.2 * (j + 1), eps=1e-4)
+        for i in range(2)
+        for j, c in enumerate(cfgs)
+    ]
+    # drop one configs[0] record to verify reference_sources still counts both instances
+    recs = [r for r in recs if not (r["instance"] == "netlib/p1" and r["config"] == cfgs[0])]
+    for r in recs:
+        _write(run, r)
+    manifest = {
+        "study": "small",
+        "config_hash": "h",
+        "config": {
+            "name": "small",
+            "configs": cfgs,
+            "first_order": ["highs-pdlp"],
+            "time_limit_s": TL,
+            "seed": 7,
+            "workers": 1,
+            "blocks": [{"name": "main", "eps": 1e-4}],
+            "stats": {"bootstrap_resamples": 50},
+        },
+        "provenance": {},
+        "history": [{"units_total": 6}],
+    }
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    res = R.build(R.load_run(run))
+    assert res["meta"]["reference_sources"] == {"test": 2}
+    md = R.to_markdown(res, {"highs-dsimplex": {"solver": "simplex"}})
+    assert "(3 pairs)" in md and "21 pairs" not in md
+    assert "floor-limited at 0.0001" in md or "floor-limited at 1e-4" in md
+    assert "nan" not in md.lower()
+
+
+def test_all_infeasible_instances_raises_report_error(tmp_path: Path) -> None:
+    run = tmp_path / "inf"
+    (run / "units").mkdir(parents=True)
+    for c in CONFIGS:
+        _write(run, _rec("main", "netlib", 0, c, 0, 0.1, ok=False, status="INFEASIBLE"))
+    manifest = {
+        "study": "inf",
+        "config_hash": "h",
+        "config": {
+            "name": "inf",
+            "configs": CONFIGS,
+            "first_order": [],
+            "time_limit_s": TL,
+            "seed": 1,
+            "workers": 1,
+            "blocks": [{"name": "main", "eps": 1e-6}],
+        },
+        "provenance": {},
+        "history": [{"units_total": len(CONFIGS)}],
+    }
+    (run / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(R.ReportError, match="infeasible/unbounded"):
+        R.build(R.load_run(run))
 
 
 def test_short_times_are_left_out_of_gsd(tmp_path: Path) -> None:

@@ -103,6 +103,29 @@ def test_bca_with_one_instance() -> None:
     assert iv.as_tuple() == pytest.approx((0.5, 0.5, 0.5))
 
 
+def test_bca_pole_never_inverts_interval() -> None:
+    # Skewed outlier with small B hits 1 - acc * (z0 + z) <= 0; must saturate, never invert lo > hi
+    a = np.concatenate([[10.0], np.full(49, 0.001)])
+    b = np.full(50, 0.001)
+    T = np.column_stack([a, b])
+    iv = S.ratio_interval(T, 0, 1, 0.0, 8, np.random.default_rng(19), method="bca")
+    assert math.isfinite(iv.lo) and math.isfinite(iv.hi)
+    assert iv.lo <= iv.hi
+
+
+def test_wilcoxon_direction_handles_majority_ties_symmetrically() -> None:
+    # >50% exact ties give median(d) == 0, while the signed-rank test still has a clear direction
+    ta = np.array([1.0] * 12 + [0.1] * 8)
+    tb = np.array([1.0] * 12 + [2.0] * 8)
+    med_ab, p_ab = S.wilcoxon_pair(ta, tb, 1.0)
+    med_ba, p_ba = S.wilcoxon_pair(tb, ta, 1.0)
+    assert med_ab == 0.0 and med_ba == 0.0
+    assert p_ab == pytest.approx(p_ba) and p_ab < 0.05
+    assert S.wilcoxon_direction(ta, tb, 1.0) == -1
+    assert S.wilcoxon_direction(tb, ta, 1.0) == 1
+    assert S.wilcoxon_direction(ta, ta, 1.0) == 0
+
+
 def test_two_level_bootstrap_reduces_to_one_level_without_replicate_noise() -> None:
     rng = np.random.default_rng(2)
     base = rng.lognormal(0, 1, 50)
