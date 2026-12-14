@@ -885,6 +885,27 @@ Recorded as they were made during implementation.
     per solver in the report) while a Python busy loop in the same environment got 0.97;
     the cause is not known. It changes which units reach the 60 s wall limit, not any
     exact verdict, and the report states the ratio.
+35. **(2026-12-14) Statistical, verifier, permutation and reporting fixes.** (a)
+    `report.significant_pairs` now checks agreement between the SGM ratio and the Wilcoxon
+    signed-rank direction (`stats.wilcoxon_direction`, sign of `R+ - R-`) symmetrically
+    under swapping `(a, b)`; before, checking `(ratio < 1) == (median_log_diff < 0)` treated
+    `median_log_diff == 0` (common when at least half of paired solves tie at a timer step
+    or time limit) as agreeing with `ratio > 1` and disagreeing with `ratio < 1`, which
+    silently dropped `highs-ipx < scip-soplex` on the quick study (none of the quick
+    study's sensitivity flips changed). (b) BCa quantiles in `stats.ratio_interval` saturate
+    at 0 or 1 when `1 - acc * (z0 + z) <= 0` instead of crossing the asymptote and inverting
+    `lo > hi`. (c) `verify._json_float` preserves NaN instead of mapping it to `-inf`, and
+    `Verification.max_rel` and `floor_limited` propagate NaN conservatively instead of
+    dropping it through Python `max()`. (d) `lpmodel.make_permutation` encodes the full
+    UTF-8 instance name instead of truncating at 16 bytes, preserving identical permutations
+    for all names up to 16 bytes while removing collisions on longer MIPLIB names (such as
+    `cryptanalysiskb128n5obj14` vs `cryptanalysiskb128n5obj16`). (e) `report.py` excludes
+    late (`over_limit`) answers from the verification table to match `outcomes`, renders the
+    actual pair count and main epsilon dynamically in Markdown, guards empty size tertiles
+    and all-dropped studies, deduplicates `reference_sources` across instances, and writes
+    deterministic 300 DPI Okabe-Ito figures (`performance_profiles`, `sgm_and_verification`,
+    `verification_and_sensitivity`, also re-renderable from `results.json` via
+    `scripts/render_figures.py`).
 
 ## 13. MIP claims (`lpbench.mip`)
 
