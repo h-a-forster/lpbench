@@ -122,7 +122,13 @@ def ratio_interval(
     alpha = (1.0 - level) / 2.0
     qs = []
     for z in (sps.norm.ppf(alpha), sps.norm.ppf(1 - alpha)):
-        qs.append(sps.norm.cdf(z0 + (z0 + z) / (1 - acc * (z0 + z))))
+        num = z0 + z
+        denom = 1.0 - acc * num
+        if denom <= 0.0:
+            q = 1.0 if num > 0 else (0.0 if num < 0 else float(sps.norm.cdf(z0)))
+        else:
+            q = float(sps.norm.cdf(z0 + num / denom))
+        qs.append(q)
     lo, hi = np.quantile(boot, qs)
     return Interval(point, float(lo), float(hi), level)
 
@@ -252,6 +258,22 @@ def wilcoxon_pair(ta: np.ndarray, tb: np.ndarray, shift: float) -> tuple[float, 
         return 0.0, 1.0
     res = sps.wilcoxon(nz, zero_method="wilcox", alternative="two-sided", method="auto")
     return float(np.median(d)), float(res.pvalue)
+
+
+def wilcoxon_direction(ta: np.ndarray, tb: np.ndarray, shift: float) -> int:
+    """Sign of the Wilcoxon signed-rank statistic (R+ - R-) on ``log(ta + s) - log(tb + s)``.
+
+    Returns -1 when ``ta`` tends to be smaller (faster), +1 when ``tb`` tends to be smaller,
+    and 0 on an exact tie. Unlike ``median(d)``, this stays well-defined when >= 50% of
+    paired differences are zero (coarse CPU timer ticks or shared time limits).
+    """
+    d = shifted_log(ta, shift) - shifted_log(tb, shift)
+    nz = d[np.abs(d) > 1e-12]
+    if nz.size == 0:
+        return 0
+    ranks = sps.rankdata(np.abs(nz))
+    diff = float(ranks[nz > 0].sum() - ranks[nz < 0].sum())
+    return 1 if diff > 0 else (-1 if diff < 0 else 0)
 
 
 def clopper_pearson(k: int, n: int, level: float = 0.95) -> tuple[float, float]:

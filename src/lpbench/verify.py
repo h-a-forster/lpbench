@@ -49,7 +49,10 @@ class Verification:
     @property
     def max_rel(self) -> float:
         """The smallest eps at which this pair passes (inf if no dual was available)."""
-        return max(self.rel_primal, self.rel_dual, self.rel_gap)
+        vals = (self.rel_primal, self.rel_dual, self.rel_gap)
+        if any(math.isnan(v) for v in vals):
+            return math.inf
+        return max(vals)
 
     def passes(self, eps: float) -> bool:
         return (
@@ -64,6 +67,8 @@ class Verification:
 
     def floor_limited(self, eps: float) -> bool:
         """True if floating-point evaluation error could exceed eps/10 (DESIGN 5.3)."""
+        if math.isnan(self.floor_primal) or math.isnan(self.floor_dual):
+            return True
         return max(self.floor_primal, self.floor_dual) > eps / 10.0
 
     def to_dict(self) -> dict[str, float | bool]:
@@ -74,6 +79,8 @@ class Verification:
 
 
 def _json_float(v: float) -> float:
+    if math.isnan(v):
+        return math.nan
     return float(v) if math.isfinite(v) else (math.inf if v > 0 else -math.inf)
 
 
@@ -173,6 +180,8 @@ def verify(lp: CanonicalLP, x: np.ndarray | None, y: np.ndarray | None) -> Verif
         comp_p = componentwise_primal_residual(lp, x, ax)
         p_obj = float(lp.c @ x) + lp.c0
         floor_p = _finite_max(row_len * UNIT_ROUNDOFF * (absA @ np.abs(x))) / b_scale
+        if math.isnan(floor_p):
+            floor_p = inf
 
     z = None
     if y is not None and np.shape(y) == (lp.m,) and np.isfinite(y).all():
@@ -189,6 +198,8 @@ def verify(lp: CanonicalLP, x: np.ndarray | None, y: np.ndarray | None) -> Verif
             _finite_max((col_len + 1.0) * UNIT_ROUNDOFF * (np.abs(lp.c) + absA.T @ np.abs(y)))
             / c_scale
         )
+        if math.isnan(floor_d):
+            floor_d = inf
     else:
         r_d, d_obj, floor_d = inf, -inf, 0.0
 

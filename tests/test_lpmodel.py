@@ -57,6 +57,13 @@ def test_permutation_identity_and_reproducible() -> None:
         make_permutation(5, 7, -1, seed=1)
 
 
+def test_long_instance_names_with_shared_prefix_get_distinct_permutations() -> None:
+    # Real MIPLIB benchmark pair sharing the first 24 bytes and identical dimensions
+    p1 = make_permutation(20, 20, 1, seed=20261024, name="cryptanalysiskb128n5obj14")
+    p2 = make_permutation(20, 20, 1, seed=20261024, name="cryptanalysiskb128n5obj16")
+    assert not (np.array_equal(p1.rows, p2.rows) and np.array_equal(p1.cols, p2.cols))
+
+
 @pytest.mark.parametrize("seed", range(5))
 def test_permute_unpermute_round_trip_exact(seed: int) -> None:
     k = random_known_lp(9, 12, seed=seed)

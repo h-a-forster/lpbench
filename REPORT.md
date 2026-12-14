@@ -97,7 +97,12 @@ What the data support:
   distinguishable (ratio 0.918 [0.754, 1.11], Holm p = 0.83).
 
 The performance profiles with simultaneous 95% bands are in
-[docs/results/quick/performance_profiles.svg](docs/results/quick/performance_profiles.svg).
+[docs/results/quick/performance_profiles.svg](docs/results/quick/performance_profiles.svg)
+(and 300 DPI PNG):
+
+![Performance profiles with simultaneous 95% bands](docs/results/quick/performance_profiles.png)
+
+![Solver speed and independent verification](docs/results/quick/sgm_and_verification.png)
 
 ### Verification: what "optimal" means
 
@@ -200,6 +205,8 @@ the run, which matches the overlapping intervals above. On this instance set, "w
 HiGHS dual simplex, GLOP and IPX is fastest" has no robust answer. Requesting epsilon 1e-4
 instead of 1e-6 does not change the Netlib ranking at all; the first run reported a change
 there only because it compared a Netlib-only ranking with the all-instance one.
+
+![Verification tolerance headroom and ranking sensitivity](docs/results/quick/verification_and_sensitivity.png)
 
 ### Variability and noise
 

@@ -230,3 +230,27 @@ def test_row_scale_ignores_variable_bounds() -> None:
     assert v.rel_primal == pytest.approx(1e-3 / (1.0 + 1e12))
     assert v.rel_primal_rows == pytest.approx(1e-3 / 3.0)
     assert v.rel_primal_comp == pytest.approx(1e-3 / 3.0)
+
+
+def test_nan_values_do_not_corrupt_to_dict_max_rel_or_floor_limited() -> None:
+    from lpbench.verify import Verification
+
+    v = Verification(
+        primal_residual=0.0,
+        dual_residual=0.0,
+        primal_objective=math.nan,
+        dual_objective=0.0,
+        b_scale=1.0,
+        c_scale=1.0,
+        rel_primal=0.0,
+        rel_dual=math.nan,
+        rel_gap=0.0,
+        floor_primal=0.0,
+        floor_dual=math.nan,
+        has_dual=True,
+    )
+    d = v.to_dict()
+    assert math.isnan(d["primal_objective"])
+    assert math.isnan(d["rel_primal_rows"])
+    assert math.isinf(v.max_rel)
+    assert v.floor_limited(1e-6) is True

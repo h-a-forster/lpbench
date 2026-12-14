@@ -217,7 +217,8 @@ def make_permutation(m: int, n: int, k: int, seed: int, name: str = "") -> Permu
         raise ValueError("permutation index must be >= 0")
     if k == 0:
         return Permutation(np.arange(m), np.arange(n))
-    name_key = int.from_bytes(name.encode("utf-8")[:16].ljust(16, b"\0"), "little")
+    # Full UTF-8 name (padded to at least 16 bytes for backward compatibility with short names)
+    name_key = int.from_bytes(name.encode("utf-8").ljust(16, b"\0"), "little")
     rng = np.random.default_rng(np.random.SeedSequence([seed, name_key, k]))
     return Permutation(rng.permutation(m), rng.permutation(n))
 
