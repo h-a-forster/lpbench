@@ -144,7 +144,16 @@ import test_runner as T
 from lpbench.runner import Runner
 insts = T._instances(Path({cache!r}), 6)
 units = T._units(insts, ["test-ok", "highs-dsimplex", "scip-soplex", "ortools-glop"])
-Runner(T._cfg(), Path({out!r}), units, workers=2).run()
+done = 0
+def _log(msg: str) -> None:
+    global done
+    if " start:" in msg:
+        return
+    done += 1
+    if done >= 3:
+        print("READY", flush=True)
+        time.sleep(60)
+Runner(T._cfg(), Path({out!r}), units, workers=2, log=_log).run()
 """
 
 
@@ -152,18 +161,24 @@ def test_kill_and_resume(cache: Path, tmp_path: Path) -> None:
     out = tmp_path / "run"
     code = _CHILD.format(tests=str(ROOT / "tests"), cache=str(cache), out=str(out))
     env = dict(os.environ, LPBENCH_CACHE=str(cache), LPBENCH_TEST_SLEEP_S="0")
-    proc = subprocess.Popen([sys.executable, "-c", code], env=env)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code],
+        env=env,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert proc.stdout is not None
+    try:
+        assert any(line.strip() == "READY" for line in proc.stdout), (
+            f"child exited early ({proc.poll()})"
+        )
+    finally:
+        proc.kill()
+        proc.wait(timeout=30)
+        proc.stdout.close()
     units_dir = out / "units"
-    deadline = time.time() + 120
-    while time.time() < deadline:
-        n = len(list(units_dir.glob("*.json"))) if units_dir.exists() else 0
-        if n >= 3:
-            break
-        time.sleep(0.05)
-    proc.kill()
-    proc.wait(timeout=30)
     first = {p.name: p.read_text(encoding="utf-8") for p in units_dir.glob("*.json")}
-    assert 3 <= len(first) < 24, len(first)
+    assert len(first) == 3, len(first)
     # resume in-process: completes the rest, leaves finished records untouched
     insts = _instances(cache, 6)
     units = _units(insts, ["test-ok", "highs-dsimplex", "scip-soplex", "ortools-glop"])

@@ -277,6 +277,12 @@ def wilcoxon_direction(ta: np.ndarray, tb: np.ndarray, shift: float) -> int:
 
 
 def clopper_pearson(k: int, n: int, level: float = 0.95) -> tuple[float, float]:
+    if n < 0 or not 0 <= k <= n:
+        raise ValueError(f"require 0 <= k <= n and n >= 0, got k={k}, n={n}")
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"require 0 < level < 1, got level={level}")
+    if n == 0:
+        return 0.0, 1.0
     a = 1.0 - level
     lo = 0.0 if k == 0 else float(sps.beta.ppf(a / 2, k, n - k + 1))
     hi = 1.0 if k == n else float(sps.beta.ppf(1 - a / 2, k + 1, n - k))
