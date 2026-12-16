@@ -167,6 +167,13 @@ def test_clopper_pearson() -> None:
     lo, hi = S.clopper_pearson(950, 1000, 0.999)
     assert lo < 0.95 < hi
     assert S.clopper_pearson(0, 10)[0] == 0.0 and S.clopper_pearson(10, 10)[1] == 1.0
+    assert S.clopper_pearson(0, 0) == (0.0, 1.0)
+    for k, n in ((-1, 10), (11, 10), (0, -1), (-1, -1)):
+        with pytest.raises(ValueError):
+            S.clopper_pearson(k, n)
+    for level in (0.0, 1.0, -0.5, 1.5):
+        with pytest.raises(ValueError):
+            S.clopper_pearson(1, 2, level=level)
 
 
 @pytest.mark.slow

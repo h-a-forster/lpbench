@@ -857,23 +857,23 @@ Recorded as they were made during implementation.
     estimate are unaffected. `docs/results/quick/` is not regenerated: its BCa column and
     rank probabilities still come from the old code and will change when the quick study is
     re-run.
-33. **(audit, 2026-11-21) Main-grid re-run on highspy 1.16.0, not finished.**
+33. **(2026-12-16) Main-grid re-run on highspy 1.16.0 (`quick-main`).**
     `configs/quick-main.toml` is the quick study's main block unchanged (206 instances x 7
     configs = 1442 units, epsilon 1e-6, TL 10 s, same seed; `tests/test_runner.py` keeps it
-    in step with `configs/quick.toml`). It carries the headline tables and is the slice
-    planned to run first; its results go to `docs/results/quick-main/`, separate from the
-    1.15.1 tables in `docs/results/quick/`. No result of it is committed yet. A first attempt
-    was discarded because its process environment held every process to about 5% of one core
-    (a plain Python busy loop got 0.05 CPU seconds per wall second there and 1.00 in a normal
-    process; measured on 2026-11-21, no committed file). Its PDLP units hit the 10 s wall
-    limit with a median of 0.45 CPU s, so its records and its pilot projection (54.1 min for
-    the full quick study, from an uncommitted pilot run) were discarded. A second attempt in a
-    normal process, on a machine shared with other jobs, was stopped unfinished; nothing from
-    it is committed or reported. The run time of the quick study on 1.16.0 is therefore
-    unknown. The published 1.15.1 run is not affected by the CPU limit (its wall/CPU ratio
-    has a median of 1.00). Before a timing run, check that a busy loop gets a full core. When
-    the re-run lands, timing differences against the 1.15.1 tables mix the version change
-    with any change of machine.
+    in step with `configs/quick.toml`). It carries the headline tables and its results are
+    committed in `docs/results/quick-main/`, separate from the 1.15.1 full-quick tables in
+    `docs/results/quick/` (which also hold the `eps1e-4`, `perm` and `noise` blocks). Earlier
+    attempts on 2026-11-21 were discarded (a CPU-throttled environment giving 0.05 CPU s per
+    wall s, and an unfinished shared-machine run). The completed run (2026-12-16, Windows 11,
+    Intel64 Family 6 Model 151, 20 logical CPUs, Python 3.13.13, `highspy 1.16.0`, exact
+    references for 113/114 MIPLIB instances plus 1 consensus and 92 Koch) finished all 1442
+    units in 11.7 min in one attempt (0 killed, 0 errors, wall/CPU median 1.20, 90th
+    percentile 1.61, max 2.50 over 394 units with > 0.5 s CPU; busy-loop check 0.95 CPU s/s).
+    Primary ranking: `highs-dsimplex < ortools-glop < highs-ipx < scip-soplex < ortools-pdlp <
+    highs-pdlp < highs-hipdlp`; the top three remain within 7% by SGM with all pairwise 95%
+    CIs covering 1, and HiGHS PDLP/HiPDLP `NUMERICAL` ("Unknown") counts dropped from 18/13
+    (1.15.1) to 11/7 (1.16.0). Timing differences against `docs/results/quick/` mix the
+    version change with the change of machine.
 34. **(2026-11-21) MIP claims, milestone 1 (section 13).** New package `lpbench.mip`
     and `lpbench mip run|check|report`. Shared code changed without changing LP behaviour:
     `exact.exact_optimum` is split so that `exact.certify_lp` can certify an LP whose exact

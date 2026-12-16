@@ -458,3 +458,67 @@ def test_hung_solver_is_killed_and_resume_skips_finished(
     assert (s.skipped, s.completed) == (3, 0)
     after = {p.name: p.read_text(encoding="utf-8") for p in (out / "units").glob("*.json")}
     assert after == before
+
+
+def test_mip_check_and_report_fixture(cache: Path, tmp_path: Path) -> None:
+    """End-to-end fixture test for ``lpbench mip check`` and ``lpbench mip report``."""
+    import json
+
+    from lpbench.cli import main
+    from lpbench.instances import miplib_instances
+    from lpbench.mip.study import MipRunner, MipUnit, mip_mps_path, parse_mip_config
+    from lpbench.runner import atomic_write_json
+
+    # Use a real MIPLIB benchmark name so parse_mip_config accepts the manifest, backed by MIXED.
+    inst = next(i for i in miplib_instances(10**12) if i.name == "mas74")
+    mps_path = mip_mps_path(inst, cache)
+    mps_path.parent.mkdir(parents=True, exist_ok=True)
+    mps_path.write_text(MIXED, encoding="utf-8")
+
+    raw = {
+        "name": "mip-fixture",
+        "workers": 1,
+        "time_limit_s": 10.0,
+        "seed": 0,
+        "solvers": ["highs", "scip"],
+        "instances": [inst.name],
+    }
+    cfg = parse_mip_config(raw)
+    units = [MipUnit(inst, s, 0) for s in cfg.solvers]
+    out = tmp_path / "mip-fixture"
+    s = MipRunner(cfg, out, units, workers=1).run()  # type: ignore[arg-type]
+    assert s.completed == 2
+
+    # Perturb SCIP's dual bound above the true optimum (1.5) to exercise refutation reporting.
+    scip_uid = units[1].unit_id
+    scip_path = out / "units" / f"{scip_uid}.json"
+    rec = json.loads(scip_path.read_text(encoding="utf-8"))
+    rec["dual_bound"] = 2.0
+    atomic_write_json(scip_path, rec)
+
+    assert main(["mip", "check", str(out), "--workers", "1"]) == 0
+    claims_path = out / "claims.jsonl"
+    assert claims_path.exists()
+    claims = [json.loads(line) for line in claims_path.read_text(encoding="utf-8").splitlines()]
+    assert len(claims) == 2
+    by_solver = {c["solver"]: c for c in claims}
+    assert by_solver["highs"]["primal_class"] in ("P0", "P1")
+    assert by_solver["highs"]["completion"] == "feasible"
+    assert by_solver["highs"]["refuted_bins"][">1e-09"] is False
+    assert by_solver["scip"]["refuted_bins"][">1e-09"] is True
+
+    # Re-running check skips already-checked units cleanly.
+    assert main(["mip", "check", str(out), "--workers", "1"]) == 0
+
+    pub = tmp_path / "published"
+    assert main(["mip", "report", str(out), "--publish", str(pub)]) == 0
+    summary = json.loads((pub / "summary.json").read_text(encoding="utf-8"))
+    md = (pub / "summary.md").read_text(encoding="utf-8")
+    assert summary["study"] == "mip-fixture"
+    assert summary["units_expected"] == 2 and summary["units_with_claims"] == 2
+    assert summary["check_errors"] == []
+    assert summary["per_solver"]["highs"]["estimands"]["E4"]["events"] == 0
+    assert summary["per_solver"]["scip"]["estimands"]["E4"]["events"] == 1
+    assert len(summary["refutations_above_1e-9"]) == 1
+    assert summary["refutations_above_1e-9"][0]["solver"] == "scip"
+    assert "# MIP claims: mip-fixture" in md and scip_uid in md
