@@ -9,7 +9,7 @@ Netlib and size-capped MIPLIB 2017 LP relaxations. Every reported optimum is ver
 independently against original problem data and exact reference values, and every ranking
 carries bootstrap uncertainty intervals and sensitivity checks.
 
-![Solver speed and independent verification across 206 LPs](docs/results/quick/sgm_and_verification.png)
+![Solver speed and independent verification across 206 LPs](docs/results/quick-main/sgm_and_verification.png)
 
 ## Why lpbench
 
@@ -40,44 +40,49 @@ claims about GPU solvers, multi-threaded scaling, or commercial solvers.
 ## Quick study at a glance
 
 206 instances (92 Netlib, 114 MIPLIB 2017 LP relaxations with `nnz <= 1e5`), 7 configs, 10 s
-wall-clock limit per solve, 2,388 total solves in 21.4 min. Run with `highspy 1.15.1` (lpbench
-now pins `1.16.0`; the re-run on `1.16.0` has not been completed). Full write-up:
-[REPORT.md](REPORT.md). Generated tables: [docs/results/quick/summary.md](docs/results/quick/summary.md).
+wall-clock limit per solve. Headline main-grid results below come from `configs/quick-main.toml`
+on **`highspy 1.16.0`** with exact `certkkt` MIPLIB references (113/114 exact, 1 consensus;
+1,442 solves in 11.7 min; [docs/results/quick-main/summary.md](docs/results/quick-main/summary.md)).
+The earlier full `quick` study on `highspy 1.15.1` (2,388 solves, adding the `eps1e-4`,
+permutation, and machine-noise blocks) stays in
+[docs/results/quick/summary.md](docs/results/quick/summary.md); full write-up in
+[REPORT.md](REPORT.md).
 
 | Config | Verified at `1e-6` (of 206) | Claimed optimal, failed `1e-6` | SGM, CPU s [95% CI] | P(rank 1) |
 |---|---:|---:|---|---:|
-| `ortools-glop` | 205 | 0 | 0.251 [0.177, 0.339] | 0.388 |
-| `highs-dsimplex` | 200 | 0 | 0.253 [0.176, 0.348] | 0.363 |
-| `highs-ipx` | 206 | 0 | 0.260 [0.199, 0.328] | 0.248 |
-| `scip-soplex` *(presolve off)* | 198 | 0 | 0.406 [0.296, 0.534] | 0 |
-| `ortools-pdlp` | 121 | 49 | 2.53 [2.06, 3.07] | 0 |
-| `highs-pdlp` | 83 | 81 | 3.64 [2.99, 4.38] | 0 |
-| `highs-hipdlp` | 73 | 91 | 3.96 [3.29, 4.76] | 0 |
+| `highs-dsimplex` | 201 | 0 | 0.211 [0.143, 0.295] | 0.475 |
+| `ortools-glop` | 205 | 0 | 0.213 [0.149, 0.288] | 0.364 |
+| `highs-ipx` | 206 | 0 | 0.226 [0.173, 0.285] | 0.161 |
+| `scip-soplex` *(presolve off)* | 201 | 0 | 0.335 [0.243, 0.443] | 0 |
+| `ortools-pdlp` | 121 | 47 | 2.45 [1.99, 2.98] | 0 |
+| `highs-pdlp` | 87 | 84 | 3.53 [2.90, 4.28] | 0 |
+| `highs-hipdlp` | 77 | 83 | 3.83 [3.16, 4.59] | 0 |
 
 Key takeaways:
 
-- **The top three cannot be ordered with confidence.** `ortools-glop`, `highs-dsimplex`, and
-  `highs-ipx` sit within 4% of each other by SGM; every pairwise SGM-ratio 95% CI covers 1,
+- **The top three cannot be ordered with confidence.** `highs-dsimplex`, `ortools-glop`, and
+  `highs-ipx` sit within 7% of each other by SGM; every pairwise SGM-ratio 95% CI covers 1,
   and their ordering changes with the suite, SGM shift, failure penalty, and run.
 - **Tolerance headroom explains most PDLP verification failures.** Checked at the exact
-  requested tolerance `1e-6` (zero headroom), 49% (`highs-pdlp`), 55% (`highs-hipdlp`), and
-  29% (`ortools-pdlp`) of `"optimal"` claims fail lpbench's check, while simplex and IPX keep
-  defaults 10-100x tighter. One decade looser (`1e-5`), failure rates drop to 11%, 13%, and
+  requested tolerance `1e-6` (zero headroom), 49% (`highs-pdlp`), 52% (`highs-hipdlp`), and
+  28% (`ortools-pdlp`) of `"optimal"` claims fail lpbench's check, while simplex and IPX keep
+  defaults 10-100x tighter. One decade looser (`1e-5`), failure rates drop to 9%, 10%, and
   6%; nearly all pass at `1e-4`. One OR-Tools PDLP `"optimal"` answer (`x = 0` on `trento1`)
   passes the relative KKT residual check even at `1e-8` and is caught only by the reference
   objective.
-- **Methodology choices move rankings.** Switching to Netlib only (`tau = 0.62`), trusting
-  solver status (`tau = 0.71`), changing the SGM shift to 10 s (`tau = 0.81`), or verifying at
+- **Methodology choices move rankings.** Switching to Netlib only (`tau = 0.81`), trusting
+  solver status (`tau = 0.81`), changing the SGM shift to 10 s (`tau = 0.71`), or verifying at
   `1e-4` (`tau = 0.81`) all flip Holm-significant pairwise orderings.
-- **HiGHS PDLP time-limit fix.** On Windows with `highspy 1.15.1`, HiGHS PDLP stopped after a
+- **HiGHS 1.16.0 PDLP updates.** On Windows with `highspy 1.15.1`, HiGHS PDLP stopped after a
   tiny fraction of any finite `time_limit`
-  ([docs/repros/highs-pdlp-time-limit.md](docs/repros/highs-pdlp-time-limit.md)); the quick
-  study enforced that limit externally. HiGHS 1.16.0 fixes it, and lpbench now pins `1.16.0`
-  and passes the limit directly to the library.
+  ([docs/repros/highs-pdlp-time-limit.md](docs/repros/highs-pdlp-time-limit.md)); the 1.15.1
+  quick study enforced that limit externally. HiGHS 1.16.0 fixes it, lpbench passes
+  `time_limit` directly to the library, and HiGHS PDLP/HiPDLP `"Unknown"` (`NUMERICAL`)
+  downgrades dropped from 18/13 (1.15.1) to 11/7 (1.16.0).
 
-![Performance profiles with simultaneous 95% bootstrap bands](docs/results/quick/performance_profiles.png)
+![Performance profiles with simultaneous 95% bootstrap bands](docs/results/quick-main/performance_profiles.png)
 
-![Verification tolerance headroom and ranking sensitivity](docs/results/quick/verification_and_sensitivity.png)
+![Verification tolerance headroom and ranking sensitivity](docs/results/quick-main/verification_and_sensitivity.png)
 
 > **Caveats:** these results hold for small instances (`nnz <= 1e5`) and a 10 s limit on one
 > shared Windows CPU machine; they say nothing about first-order methods at large scale or on

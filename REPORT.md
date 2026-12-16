@@ -14,9 +14,66 @@ DESIGN section 12, items 17-22, lists what changed. Every config was re-run so t
 numbers come from one run of one code version. The first run's tables stay in git history
 (commit `60a9990`, `docs/results/quick/`); every first-run number below comes from there.
 
-The run used highspy 1.15.1 and consensus MIPLIB references. lpbench has since moved to
-highspy 1.16.0 and exact MIPLIB references (DESIGN section 12, items 30, 31 and 33); the
-re-run on 1.16.0 has not been completed, so nothing in this report comes from it.
+The main grid has since been re-run on **highspy 1.16.0** with exact `certkkt` MIPLIB
+references (113/114 exact, 1 consensus) via `configs/quick-main.toml` (1442 units in 11.7 min;
+[docs/results/quick-main/summary.md](docs/results/quick-main/summary.md); DESIGN section 12,
+items 30, 31 and 33). The section immediately below reports those `highspy 1.16.0` headline
+numbers; the subsequent sections retain the complete `highspy 1.15.1` `quick` run (including
+the `eps1e-4`, permutation, and machine-noise blocks, which `quick-main` does not repeat).
+
+## Main-grid re-run on highspy 1.16.0 (`quick-main`)
+
+Run on Windows 11 (Intel64 Family 6 Model 151, 20 logical CPUs, Python 3.13.13, `highspy
+1.16.0`, `ortools 9.15.6755`, `pyscipopt 6.3.0`), 1442/1442 units in 11.7 min in one attempt
+(0 killed, 0 errors; wall/CPU median 1.20, 90th percentile 1.61, max 2.50 over 394 units with
+> 0.5 s CPU). `highs-pdlp` now uses HiGHS's in-library 10 s `time_limit` (DESIGN 12, item 30),
+and 113 of 114 MIPLIB relaxations use exact `certkkt` references. Timing differences against
+the `1.15.1` tables below mix the version change with the change of machine.
+
+| config | verified (of 206) | claimed unverified | time limit | numerical | SGM, all 206 (s) | P(rank 1) |
+|---|---:|---:|---:|---:|---|---:|
+| `highs-dsimplex` | 201 | 0 | 5 | 0 | 0.211 [0.143, 0.295] | 0.475 |
+| `ortools-glop` | 205 | 0 | 0 | 1 | 0.213 [0.149, 0.288] | 0.364 |
+| `highs-ipx` | 206 | 0 | 0 | 0 | 0.226 [0.173, 0.285] | 0.161 |
+| `scip-soplex` | 201 | 0 | 5 | 0 | 0.335 [0.243, 0.443] | 0 |
+| `ortools-pdlp` | 121 | 47 | 38 | 0 | 2.45 [1.99, 2.98] | 0 |
+| `highs-pdlp` | 87 | 84 | 24 | 11 | 3.53 [2.90, 4.28] | 0 |
+| `highs-hipdlp` | 77 | 83 | 39 | 7 | 3.83 [3.16, 4.59] | 0 |
+
+What changed from `1.15.1` to `1.16.0`:
+
+- **Headline conclusions are unchanged.** The top three (`highs-dsimplex`, `ortools-glop`,
+  `highs-ipx`) remain within 7% by SGM and every pairwise 95% CI covers 1 (`dsimplex/glop`
+  0.988 [0.788, 1.19], `dsimplex/ipx` 0.934 [0.713, 1.19], `ipx/glop` 1.06 [0.871, 1.32]).
+  `scip-soplex` is 4th in virtually every resample; `ortools-pdlp` leads the first-order
+  configs, while `highs-pdlp` and `highs-hipdlp` remain indistinguishable (0.922 [0.757, 1.12],
+  Holm p = 0.66).
+- **Simplex and IPX:** `highs-ipx` stays at 206/206 verified (1 fail at 1e-8, down from 2);
+  `highs-dsimplex` verifies 201/206 (gaining `miplib/neos-3216931-puriri` on the faster CPU;
+  one solve, `netlib/PILOT`, has `max_rel = 1.06e-8` and fails at 1e-8 while passing 1e-6).
+- **HiGHS PDLP / HiPDLP:** HiGHS `"Unknown"` (`NUMERICAL`) downgrades fell from 18 (`highs-pdlp`)
+  and 13 (`highs-hipdlp`) in `1.15.1` to 11 and 7 in `1.16.0`, and verified counts rose from
+  83/73 to 87/77. Failure rates at 1e-5 dropped slightly (16/171 = 9% for `highs-pdlp`,
+  16/160 = 10% for `highs-hipdlp`). One `highs-hipdlp` solve (`miplib/cbs-cta`) moved from
+  `NUMERICAL` in `1.15.1` to `OPTIMAL` with relative duality gap 0.82 (primal residual
+  9.0e-13, objective error 0) and is rejected by the verifier. On `netlib/FORPLAN`, both
+  `highs-pdlp` and `highs-hipdlp` moved from `TIME_LIMIT` in `1.15.1` to `OPTIMAL` in
+  `1.16.0` (9.70 s and 5.78 s wall), still failing the 1e-6 check (`max_rel` 2.75e-6 and
+  1.51e-6; both pass at 1e-5).
+
+![Performance profiles on highspy 1.16.0 (quick-main)](docs/results/quick-main/performance_profiles.png)
+
+![Solver speed and independent verification on highspy 1.16.0 (quick-main)](docs/results/quick-main/sgm_and_verification.png)
+
+![Verification tolerance headroom and ranking sensitivity on highspy 1.16.0 (quick-main)](docs/results/quick-main/verification_and_sensitivity.png)
+
+---
+
+## Full quick study (highspy 1.15.1)
+
+The sections below document the complete 2388-unit `quick` run on `highspy 1.15.1`
+([docs/results/quick/summary.md](docs/results/quick/summary.md)), which includes the
+`eps1e-4`, permutation, and machine-noise blocks.
 
 ## Setup
 
@@ -251,8 +308,9 @@ there only because it compared a Netlib-only ranking with the all-instance one.
    2026-11-11 after this study; the reproduction ends Optimal under every limit with it
    ([docs/upstream/](docs/upstream/highs-pdlp-time-limit.md)). lpbench now pins 1.16.0 and
    dropped the external limit, so `highs-pdlp` gets the in-library limit like every other
-   config. Every number in this report comes from highspy 1.15.1; the re-run on 1.16.0 has
-   not been completed (DESIGN 12, item 33).
+   config. The `quick-main` re-run on `1.16.0` is reported at the top of this document
+   ([docs/results/quick-main/summary.md](docs/results/quick-main/summary.md); DESIGN 12,
+   item 33), while the full 2388-unit sections above stay on `1.15.1`.
 2. **SCIP adds symmetry-breaking constraints to pure LPs** even with presolving off, which
    changes the LP and the length of its dual vector. This is a MIP-oriented default, not a
    bug; lpbench sets `misc/usesymmetry = 0` (DESIGN 12, item 12).

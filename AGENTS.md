@@ -63,7 +63,7 @@ and performance profiles, and an analysis of what changes the ranking. No GPU cl
 | `scripts/compare_references.py` | re-scores a run's MIPLIB verdicts with the current references | done |
 | `src/lpbench/stats.py` | SGM, bootstrap, profiles with bands, ranks, Holm | done (M6) |
 | `src/lpbench/report.py` | tables, figures, ranking sensitivity | done (M7) |
-| `configs/pilot.toml`, `configs/quick.toml`, `configs/quick-main.toml`, `configs/full.toml` | study configs | done (full not run; quick-main not finished, DESIGN 12 item 33) |
+| `configs/pilot.toml`, `configs/quick.toml`, `configs/quick-main.toml`, `configs/full.toml` | study configs | done (full not run; quick-main run on 1.16.0, DESIGN 12 item 33) |
 | `src/lpbench/mip/` | MIP claims (DESIGN 13): exact MPS reader, primal classes, exact completion, refutations, `lpbench mip run/check/report` | HiGHS and SCIP; CBC planned (DESIGN 13.8) |
 | `configs/mip-pilot.toml` | MIP pilot: 20 smallest MIPLIB benchmark instances, 60 s | done |
 | `tests/test_solver_env.py` | pinned wheels solve a tiny LP; dual sign convention | done |
