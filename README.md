@@ -3,6 +3,29 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
+**In plain English:** Linear programming (LP) solvers find the best way to allocate limited resources across thousands of constraints—used in logistics, energy grids, finance, and scheduling. Most published solver benchmarks simply run each solver once, trust its `"optimal"` label, and report a single average speed number. That hides two big problems: different solvers use different internal tolerances for what counts as `"optimal"`, and small changes in how you score failures or order the rows of a problem can flip which solver looks fastest.
+
+`lpbench` is a reproducible CPU benchmark of `pip install`-able open-source LP solvers (**HiGHS**, **OR-Tools**, and **SCIP / SoPlex**) across 206 Netlib and MIPLIB 2017 LP relaxations that independently verifies every claimed optimum against exact references and puts bootstrap confidence intervals on every ranking:
+- **The top three solvers are statistically tied:** `highs-dsimplex` (`0.211 s`), `ortools-glop` (`0.213 s`), and `highs-ipx` (`0.226 s`) sit within 7% of each other by shifted geometric mean, and every pairwise 95% confidence interval covers 1—their order flips depending on the test suite, shift, or failure penalty.
+- **First-order PDLP solvers fail strict `1e-6` checks without tolerance headroom:** Checked at the exact requested `1e-6` tolerance, **28%–52%** of PDLP `"optimal"` claims fail independent verification (dropping to 6%–10% at `1e-5`), whereas simplex and interior-point solvers keep 10–100× tighter internal defaults and pass **0** failures.
+- **Benchmark design moves rankings:** Trusting solver status, switching to Netlib only, changing the SGM shift to 10 s, or loosening verification to `1e-4` all change Holm-significant pairwise solver orderings.
+
+<details>
+<summary>Key terms (plain English)</summary>
+
+- **Linear Programming (LP):** Finding the minimum or maximum of a linear objective subject to linear equality and inequality constraints.
+- **Simplex, Interior-Point (IPX), and PDLP:** Three major algorithm families for solving LPs—simplex walks along corners of the feasible region, interior-point cuts through the middle, and PDLP uses first-order gradient-like updates.
+- **Shifted Geometric Mean (SGM):** A standard benchmark average that adds a constant shift (e.g., 1 s or 10 s) before taking a geometric mean so tiny sub-millisecond problems don't dominate the ratio.
+- **Independent KKT verification:** Checking a solver's returned solution directly against the original problem constraints and exact reference objective at one shared tolerance, instead of trusting the solver's `"optimal"` flag.
+- **Bootstrap confidence interval & rank probability:** Resampling the benchmark instances 10,000 times to measure how uncertain each solver's average speed and `#1` ranking really are.
+- **Performance profile:** A curve showing what fraction of problems each solver finishes within a given multiple of the fastest solver's time.
+
+</details>
+
+---
+
+## Technical Overview
+
 An honest, reproducible CPU benchmark of `pip install`-able open-source LP solvers: **HiGHS**
 (dual simplex, IPX, PDLP, HiPDLP), **OR-Tools** (GLOP, PDLP), and **SCIP / SoPlex**, tested on
 Netlib and size-capped MIPLIB 2017 LP relaxations. Every reported optimum is verified
